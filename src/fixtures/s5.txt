@@ -1,0 +1,21 @@
+Panda Hypermarket
+Tax Invoice / ‏فاتورة ضريبية مبسطة‎
+
+30/11/2026 18:22
+38.95 Rice Basmati 5kg
+17.50 Eggs 30pc
+24.00 Chicken Whole
+3.50 Tomato ‏و11‎
+‎4.00 Cucumber 1kg
+11.25 Milk Almarai 2L
+4.75 Bread Toast
+16.90 Cooking Oil 1.5L
+18.50 Tea Lipton 100
+8.25 Sugar 2kg
+147.60 Subtotal
+22.14 VAT 15%
+169.74 Total
+169.74 Mada
+
+VAT No: 310987654300003
+Thank you ‏شكرا لزيارتكم‎

@@ -1,4 +1,4 @@
-css=open('style.css').read(); eng=open('engine.js').read(); adv=open('advisor.js').read(); ui=open('app.js').read(); wel=open('welcome.js').read(); intro=open('intro.js').read()
+css=open('style.css').read(); eng=open('engine.js').read(); scn=open('scanner.js').read(); adv=open('advisor.js').read(); ui=open('app.js').read(); wel=open('welcome.js').read(); intro=open('intro.js').read()
 html=f'''<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -16,6 +16,9 @@ html=f'''<!DOCTYPE html>
 <div id="app"></div>
 <script>
 {eng}
+</script>
+<script>
+{scn}
 </script>
 <script>
 {adv}

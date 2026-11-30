@@ -98,7 +98,6 @@ function handle(u, env, st) {
       return done(`آخر عملية مسجلة: ${x.desc} ${R(x.amount)} (${shortDate(x.date)}). تبي أحذفها؟ أكّد لو متأكد.`, { cards: [card(env, 'del', 'pending', { id: x.id, desc: x.desc, amount: x.amount, date: x.date })] });
     }
     case 'navigate': {
-      if (sl.to === 'scan' && !env.scanOK) return done('تصوير الفاتورة وقراءتها بالذكاء يشتغل بس لما تفتح التطبيق داخل Claude. هنا تقدر تسجّل العملية بالكتابة: قل لي مثلاً «صرفت 45 في ستاربكس».');
       return done(['تفضل.', 'حاضر، فتحتها لك.'][st.turn % 2], { nav: sl.to });
     }
     default: {

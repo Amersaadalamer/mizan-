@@ -94,7 +94,7 @@
 
   const SL = [
     { t: 'اوزن مصروفك', p: 'وخلّ راتبك يكفيك لآخر الشهر.', art: wallet },
-    { t: 'صوّر فاتورتك والباقي علينا', p: 'Claude يقرأ الفاتورة ويصنّف مشترياتك بثواني، بدون كتابة.', art: scan },
+    { t: 'صوّر فاتورتك والباقي علينا', p: 'الماسح يقرأ الفاتورة داخل جوالك ويعبّي المتجر والمبلغ والبنود، وأنت تراجعها وتحفظ.', art: scan },
     { t: 'قرّر بثقة', p: 'لو اشتريت هذا، وش يصير براتبك؟ جرّب قبل لا تدفع.', art: scale }
   ];
   const chev = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
