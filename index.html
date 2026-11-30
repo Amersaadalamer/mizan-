@@ -1768,28 +1768,53 @@ function goNav(to) { if (to === 'settings') openFinance(); else if (to === 'scan
 const scrollChat = () => { const c = $('#chat'), l = c && c.lastElementChild; if (l) main.scrollTop += l.getBoundingClientRect().top - main.getBoundingClientRect().top - 8; }; /* input bar is pinned, so bring the newest message to the top of the scroll area; only #main scrolls, never the frame */
 
 
-/* ---------- sign-in: phone number + 4-digit code. This trial has no server, so the SMS is simulated: the code is shown on screen. ---------- */
-const AU = { mode: 'login', step: 'phone', phone: '', code: '', exp: 0, tries: 0, sentAt: 0, tm: 0 };
+/* ---------- sign-in: phone number + SMS code. Live: /api/otp (a Netlify Function holding the SMS provider keys) texts the code and checks it. Where that function does not exist or has no keys (opened from a file, the hackathon zip, claude.ai) the SMS is simulated and the 4-digit code is shown on screen. ---------- */
+const AU = { mode: 'login', step: 'phone', phone: '', code: '', exp: 0, tries: 0, sentAt: 0, tm: 0, live: false, len: 4, busy: false };
 const toLatin = v => String(v).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
 function normPhone(v) { let d = toLatin(v).replace(/[\s\-().+]/g, ''); if (d.startsWith('00966')) d = d.slice(5); else if (d.startsWith('966')) d = d.slice(3); if (d.startsWith('0')) d = d.slice(1); return /^5\d{8}$/.test(d) ? d : null; }
 const showPhone = p => '0' + p;
 function genCode() { try { const a = new Uint32Array(1); crypto.getRandomValues(a); return String(1000 + a[0] % 9000); } catch (e) { return String(1000 + Math.floor(Math.random() * 9000)); } }
-function otpSend(mode, phone) { clearInterval(AU.tm); Object.assign(AU, { mode, phone, step: 'code', code: genCode(), exp: Date.now() + 5 * 60000, tries: 0, sentAt: Date.now() }); }
+const OTP_API = '/api/otp';
+async function otpCall(op, body) { /* {st: HTTP status (0 = no answer), j: JSON body} */
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+  try { const r = await fetch(OTP_API + '/' + op, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal, cache: 'no-store' }); let j = null; try { j = await r.json(); } catch (e) { /* not JSON */ } return { st: r.status, j: j || {} }; }
+  catch (e) { return { st: 0, j: {} }; } finally { clearTimeout(t); }
+}
+/* "no SMS service here" (simulate) vs "the service answered with a problem" (say so; never fall back to the on-screen code) */
+const noSmsService = r => r.st === 404 || r.st === 405 || r.st === 501 || (r.st === 503 && r.j.error === 'not_configured') || (r.st === 200 && r.j.ok === undefined);
+function otpMsg(r, op) {
+  const e = r.j && r.j.error;
+  if (r.st === 0) return 'ما قدرت أتصل بالخدمة. تأكد من الإنترنت وجرّب مرة ثانية.';
+  if (e === 'too_many') return op === 'check' ? 'تجاوزت عدد المحاولات. اطلب رمزاً جديداً بعد شوي.' : 'طلبت رموز كثيرة. انتظر شوي وجرّب بعدين.';
+  if (e === 'bad_phone') return 'اكتب رقم جوال سعودي صحيح، مثلاً 0501234567.';
+  if (e === 'not_sms_capable') return 'هذا الرقم ما يستقبل رسائل SMS. جرّب رقم ثاني.';
+  if (e === 'wrong_code') return 'الرمز غير صحيح. تأكد منه وجرّب مرة ثانية.';
+  if (e === 'expired') return 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.';
+  if (e === 'bad_code') return 'اكتب الرمز كامل.';
+  return op === 'check' ? 'ما قدرت أتحقق من الرمز الحين. جرّب بعد شوي.' : 'ما قدرت أرسل الرسالة الحين. جرّب بعد شوي.';
+}
+async function otpSend(mode, phone) { /* -> {} when the code step can be shown, {err} otherwise */
+  clearInterval(AU.tm); AU.busy = true; let live = false, len = 4;
+  try {
+    if (location.protocol !== 'file:') { const r = await otpCall('start', { phone }); if (r.st === 200 && r.j.ok === true) { live = true; len = r.j.len || 6; } else if (!noSmsService(r)) return { err: otpMsg(r, 'start') }; }
+    Object.assign(AU, { mode, phone, step: 'code', live, len, code: live ? '' : genCode(), exp: Date.now() + (live ? 10 : 5) * 60000, tries: 0, sentAt: Date.now() }); return {};
+  } finally { AU.busy = false; }
+}
 function tickResend() { clearInterval(AU.tm); const upd = () => { const b = $('#resend'); if (!b) { clearInterval(AU.tm); return; } const left = Math.max(0, 30 - Math.floor((Date.now() - AU.sentAt) / 1000)); b.disabled = left > 0; b.textContent = left > 0 ? `إعادة الإرسال (${left})` : 'إعادة إرسال الرمز'; if (!left) clearInterval(AU.tm); }; upd(); AU.tm = setInterval(upd, 1000); }
 const setErr = (id, m) => { const e = $('#' + id); if (e) e.textContent = m || ''; };
 const phoneForm = () => `<form id="ph-form" class="box" novalidate><label class="field">رقم الجوال<input id="ph" type="tel" inputmode="tel" dir="ltr" autocomplete="tel" placeholder="05XXXXXXXX" value="${AU.phone ? showPhone(AU.phone) : ''}"></label><p class="err" id="ph-err" role="alert"></p><button class="btn solid" type="submit">أرسل الرمز</button></form>`;
-const codeForm = () => `<div class="demo sms" role="status"><span><b>رسالة SMS تجريبية</b><br>رمز التحقق في ميزان: <span class="n" id="sms-code">${AU.code}</span></span></div>
-  <form id="cd-form" class="box" novalidate><label class="field">رمز التحقق (4 أرقام)<input id="cd" class="code" inputmode="numeric" maxlength="4" dir="ltr" autocomplete="one-time-code" aria-describedby="cd-err"></label><p class="err" id="cd-err" role="alert"></p>
+const codeForm = () => `${AU.live ? '' : `<div class="demo sms" role="status"><span><b>رسالة SMS تجريبية</b><br>رمز التحقق في ميزان: <span class="n" id="sms-code">${AU.code}</span></span></div>`}
+  <form id="cd-form" class="box" novalidate><label class="field">رمز التحقق (${AU.len} أرقام)<input id="cd" class="code" inputmode="numeric" maxlength="${AU.len}" dir="ltr" autocomplete="one-time-code" aria-describedby="cd-err"></label><p class="err" id="cd-err" role="alert"></p>
     <button class="btn solid" type="submit">تأكيد</button><div class="row"><button class="btn" type="button" id="resend" data-act="otp-resend" disabled>إعادة الإرسال (30)</button><button class="btn" type="button" data-act="otp-back">تغيير الرقم</button></div></form>
-  <p class="muted">هذي محاكاة للتجربة: الرمز يظهر لك فوق. بالنسخة الحقيقية يوصلك برسالة SMS على جوالك ولا يظهر على الشاشة.</p>`;
+  <p class="muted">${AU.live ? 'الرمز وصلك برسالة SMS على جوالك. إذا ما وصل خلال دقيقة، اضغط «إعادة إرسال الرمز».' : 'هذي محاكاة للتجربة: الرمز يظهر لك فوق. بالنسخة الحقيقية يوصلك برسالة SMS على جوالك ولا يظهر على الشاشة.'}</p>`;
 function viewAuth() {
-  if (AU.step === 'code') return `<h1>أدخل رمز التحقق</h1><p>أرسلنا رمزاً من 4 أرقام إلى <span class="n">${showPhone(AU.phone)}</span></p>${codeForm()}`;
+  if (AU.step === 'code') return `<h1>أدخل رمز التحقق</h1><p>${AU.live ? 'أرسلنا رسالة SMS فيها' : 'أرسلنا'} رمزاً من ${AU.len} أرقام إلى <span class="n">${showPhone(AU.phone)}</span></p>${codeForm()}`;
   if (AU.step === 'profile') return `<h1>حياك الله، عرّفنا عليك</h1><p>أسئلة بسيطة. ما نحتاج اسم العائلة.</p>
     <form id="pf-form" class="box" novalidate><label class="field">الاسم الأول<input id="pf-name" maxlength="20" autocomplete="given-name"></label>
       <label class="field">تاريخ الميلاد<input id="pf-birth" type="date" min="1920-01-01" max="${M.iso(new Date())}" autocomplete="bday"></label>
       <label class="field">البريد الإلكتروني (اختياري)<input id="pf-mail" type="email" inputmode="email" dir="ltr" autocomplete="email"></label>
       <p class="err" id="pf-err" role="alert"></p><button class="btn solid" type="submit">ابدأ</button></form>`;
-  return `<h1>أهلاً بك في ميزان</h1><p>سجّل دخولك برقم جوالك ونرسل لك رمز تحقق من 4 أرقام. مصروفاتك وحسابك خاصين بك.</p>${phoneForm()}<p class="muted">بياناتك محفوظة في جهازك فقط. المستشار وماسح الفواتير يشتغلون داخل جوالك، وما ينرسل منها شي لأي جهة.</p>`;
+  return `<h1>أهلاً بك في ميزان</h1><p>سجّل دخولك برقم جوالك ونرسل لك رمز تحقق برسالة SMS. مصروفاتك وحسابك خاصين بك.</p>${phoneForm()}<p class="muted">بياناتك المالية محفوظة في جهازك فقط. المستشار وماسح الفواتير يشتغلون داخل جوالك. الشي الوحيد اللي يطلع منه رقم جوالك، وبس لإرسال رمز التحقق برسالة SMS.</p>`;
 }
 function checkProfile(name, birth, mail) {
   const first = name.trim().replace(/\s+/g, ' '), email = mail.trim(), today = M.iso(new Date());
@@ -1798,16 +1823,22 @@ function checkProfile(name, birth, mail) {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { err: 'البريد الإلكتروني غير صحيح. صححه أو اتركه فاضي.' };
   return { first, birth, email };
 }
-function otpVerify(raw) {
-  const v = toLatin(raw).replace(/\D/g, '');
+function otpDone() { clearInterval(AU.tm); AU.code = ''; if (AU.mode === 'change') return finishChange(); if (loadUser(AU.phone)) return enter(false); AU.step = 'profile'; render(); }
+async function otpVerify(raw) {
+  if (AU.busy) return; const v = toLatin(raw).replace(/\D/g, '');
+  if (AU.live) { /* the SMS provider checks the code (expiry and attempt limits included) */
+    if (v.length !== AU.len) return setErr('cd-err', `اكتب الرمز المكوّن من ${AU.len} أرقام.`);
+    const phone = AU.phone, btn = document.querySelector('#cd-form button[type=submit]'); AU.busy = true; setErr('cd-err', ''); if (btn) btn.disabled = true;
+    const r = await otpCall('check', { phone, code: v }); AU.busy = false; if (btn) btn.disabled = false;
+    if (AU.step !== 'code' || AU.phone !== phone) return; /* the person went back / changed the number meanwhile */
+    if (r.st === 200 && r.j.ok === true) return otpDone();
+    const c = $('#cd'); if (c) { c.value = ''; c.focus(); } return setErr('cd-err', otpMsg(r, 'check'));
+  }
   if (Date.now() > AU.exp) return setErr('cd-err', 'انتهت صلاحية الرمز. اطلب رمزاً جديداً.');
   if (AU.tries >= 3) return setErr('cd-err', 'تجاوزت عدد المحاولات. اطلب رمزاً جديداً.');
   if (v.length !== 4) return setErr('cd-err', 'اكتب الرمز المكوّن من 4 أرقام.');
   if (v !== AU.code) { AU.tries++; const c = $('#cd'); if (c) { c.value = ''; c.focus(); } const left = 3 - AU.tries; return setErr('cd-err', left <= 0 ? 'الرمز غير صحيح. اطلب رمزاً جديداً.' : `الرمز غير صحيح. باقي ${left === 1 ? 'محاولة وحدة' : 'محاولتين'}.`); }
-  clearInterval(AU.tm); AU.code = '';
-  if (AU.mode === 'change') return finishChange();
-  if (loadUser(AU.phone)) return enter(false);
-  AU.step = 'profile'; render();
+  otpDone();
 }
 function enter(isNew) { lset(SES, P.phone); AU.step = 'phone'; AU.mode = 'login'; AU.phone = ''; U.tab = 'home'; render(); main.scrollTop = 0; if (isNew) toast(`أهلاً ${P.first}، جهزنا لك حسابك`); else notifyOnOpen(); }
 function notifyOnOpen() { if (!P || !P.notif || needSetup()) return; const a = M.analyze(S).alerts.find(x => x.hi); if (a) setTimeout(() => { if (P && P.notif) toast('تنبيه: ' + a.t, 5200); }, 500); }
@@ -1829,7 +1860,7 @@ function openSettings() {
     <button class="btn" data-act="logout">تسجيل الخروج</button><button class="btn" data-act="close">إغلاق</button>`);
 }
 function openChangePhone() { AU.mode = 'change'; AU.step = 'phone'; AU.phone = ''; open(`<h2>تغيير رقم الجوال</h2><p class="sm">رقمك الحالي <span class="n">${showPhone(P.phone)}</span>. اكتب الرقم الجديد ونرسل له رمز تحقق.</p>${phoneForm()}<button class="btn" data-act="settings">رجوع</button>`); }
-function openCodeSheet() { open(`<h2>تأكيد الرقم الجديد</h2><p class="sm">أرسلنا رمزاً من 4 أرقام إلى <span class="n">${showPhone(AU.phone)}</span></p>${codeForm()}`); tickResend(); const c = $('#cd'); if (c) c.focus({ preventScroll: true }); }
+function openCodeSheet() { open(`<h2>تأكيد الرقم الجديد</h2><p class="sm">${AU.live ? 'أرسلنا رسالة SMS فيها' : 'أرسلنا'} رمزاً من ${AU.len} أرقام إلى <span class="n">${showPhone(AU.phone)}</span></p>${codeForm()}`); tickResend(); const c = $('#cd'); if (c) c.focus({ preventScroll: true }); }
 function finishChange() { ldel(USR + P.phone); P.phone = AU.phone; lset(SES, P.phone); save(); openSettings(); toast('تم تغيير رقم الجوال'); }
 
 /* ---------- receipt scan: camera photo -> our own OCR reads the text on the phone -> our own rules fill the fields -> you review -> saved as one transaction (the photo itself is never stored, never sent) ---------- */
@@ -1963,7 +1994,7 @@ document.addEventListener('click', e => {
     case 'notif-test': toast(P.notif ? 'تنبيه تجريبي: هكذا بيطلع لك التنبيه المهم.' : 'التنبيهات متوقفة. فعّلها أول.', 3200); break;
     case 'logout': open(`<h2>تسجيل الخروج</h2><p>بياناتك تبقى محفوظة في هذا الجهاز. ترجع لها برقم جوالك ورمز التحقق.</p><div class="row"><button class="btn solid" data-act="logout-yes">خروج</button><button class="btn" data-act="settings">إلغاء</button></div>`); break;
     case 'logout-yes': logout(); break;
-    case 'otp-resend': { otpSend(AU.mode, AU.phone); const sc = $('#sms-code'); if (sc) sc.textContent = AU.code; const c = $('#cd'); if (c) { c.value = ''; c.focus(); } setErr('cd-err', ''); tickResend(); toast('أرسلنا رمزاً جديداً'); break; }
+    case 'otp-resend': { if (AU.busy) break; const was = AU.live; t.disabled = true; otpSend(AU.mode, AU.phone).then(r => { if (r.err) { const b = $('#resend'); if (b) b.disabled = false; return setErr('cd-err', r.err); } if (AU.live !== was) { AU.mode === 'change' ? openCodeSheet() : render(); } else { const sc = $('#sms-code'); if (sc) sc.textContent = AU.code; const c = $('#cd'); if (c) { c.value = ''; c.focus(); } setErr('cd-err', ''); tickResend(); } toast('أرسلنا رمزاً جديداً'); }); break; }
     case 'otp-back': clearInterval(AU.tm); AU.step = 'phone'; if (AU.mode === 'change') openChangePhone(); else render(); break;
     case 'dd': U.menu = U.menu === v ? null : v; render(); if (U.menu) focusMenu(); break;
     case 'pick-cat': U.filter = v; U.menu = null; render(); focusDd('cat'); break;
@@ -2032,7 +2063,8 @@ document.addEventListener('submit', e => {
   else if (f === 'ph-form') { e.preventDefault(); const ph = normPhone($('#ph').value);
     if (!ph) return setErr('ph-err', 'اكتب رقم جوال سعودي صحيح، مثلاً 0501234567.');
     if (AU.mode === 'change') { if (ph === P.phone) return setErr('ph-err', 'هذا رقمك الحالي.'); if (lget(USR + ph)) return setErr('ph-err', 'هذا الرقم مسجل بحساب ثاني.'); }
-    otpSend(AU.mode, ph); if (AU.mode === 'change') openCodeSheet(); else render(); }
+    if (AU.busy) return; const btn = e.target.querySelector('button[type=submit]'); setErr('ph-err', ''); if (btn) { btn.disabled = true; btn.textContent = 'جاري الإرسال…'; }
+    otpSend(AU.mode, ph).then(r => { if (r.err) { if (btn) { btn.disabled = false; btn.textContent = 'أرسل الرمز'; } return setErr('ph-err', r.err); } if (AU.mode === 'change') openCodeSheet(); else render(); }); }
   else if (f === 'cd-form') { e.preventDefault(); otpVerify($('#cd').value); }
   else if (f === 'pf-form') { e.preventDefault(); const r = checkProfile($('#pf-name').value, $('#pf-birth').value, $('#pf-mail').value); if (r.err) return setErr('pf-err', r.err);
     P = { phone: AU.phone, first: r.first, birth: r.birth, email: r.email, notif: true };
@@ -2041,7 +2073,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', e => { const t = e.target; if ((t.id === 'p-from' || t.id === 'p-to') && t.value) { if (t.id === 'p-from') U.from = t.value; else U.to = t.value; render(); return; } if (t.id === 'rc-cam' || t.id === 'rc-pick') { const f = t.files && t.files[0]; t.value = ''; addPart(f); } });
 document.addEventListener('input', e => {
   if (RC && RC.stage === 'review' && (e.target.id === 'r-tot' || (e.target.closest && e.target.closest('[data-it]')))) updRcSum();
-  if (e.target.id === 'cd') { const v = toLatin(e.target.value).replace(/\D/g, '').slice(0, 4); e.target.value = v; setErr('cd-err', ''); if (v.length === 4) otpVerify(v); return; }
+  if (e.target.id === 'cd') { const v = toLatin(e.target.value).replace(/\D/g, '').slice(0, AU.len); e.target.value = v; setErr('cd-err', ''); if (v.length === AU.len) otpVerify(v); return; }
   if (e.target.id === 't-desc' && TX && !TX.id) { const c = M.classify(e.target.value); if (!c.unsure) { TX.bucket = c.bucket; TX.sub = c.sub; document.querySelectorAll('#t-bucket .chip').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === c.bucket)); $('#t-subs').innerHTML = chipRow('t-sub', SUBS[c.bucket], c.sub); } }
 });
 
